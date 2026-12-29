@@ -71,9 +71,19 @@ cd scripts && bun install && node verify_ui.mjs            # 8 browser checks (P
 ```
 
 `verify_backend.py` covers thread CRUD, SSE streaming, the question/resume loop, option
-validation, action idempotency, Last-Event-ID replay, artifacts, and reload restore.
-`verify_ui.mjs` walks the full scenario in a browser and saves screenshots to
-`/tmp/opencode/ui-evidence/`.
+validation, action idempotency including concurrent duplicates, Last-Event-ID replay,
+terminal reconnect, artifacts, and reload restore.
+`verify_ui.mjs` walks the full scenario in a browser, including a mid-stream page reload,
+and saves screenshots to `/tmp/opencode/ui-evidence/`.
+
+## Known limitations
+
+- ADK sessions live in memory. After a server restart the conversation is rebuilt from
+  persisted text messages, so past tool-call structure is not restored.
+- The SSE client retries a dropped connection up to five times, then surfaces the error in
+  the chat pane. Reloading a thread with a running agent resubscribes to the live stream.
+- Answered surfaces re-render unselected after a reload. The answered badge and the
+  transcript line carry the selection.
 
 ## Layout
 

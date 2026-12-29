@@ -6,9 +6,11 @@ with a live llama-server behind it. Exits non-zero on the first failed step.
 Usage: uv run python ../scripts/verify_backend.py [base_url]
 """
 
+import asyncio
 import json
 import sys
 import time
+import uuid
 
 import httpx
 
@@ -79,21 +81,26 @@ def main() -> None:
         check(runs_by_id.get(run["run_id"]) == "waiting_input", "run paused as waiting_input")
 
         surfaces = client.get(f"/api/threads/{tid}/surfaces").json()
-        question_id = next(s["question_id"] for s in surfaces if s["id"] == surface_id)
+        surface_row = next(s for s in surfaces if s["id"] == surface_id)
+        question_id = surface_row["question_id"]
+        first_option = surface_row["options"][0]["value"]
         bad = client.post(
             f"/api/threads/{tid}/actions",
             json={
-                "action_id": "verify_bad",
+                "action_id": f"verify_bad_{uuid.uuid4().hex[:8]}",
                 "surface_id": surface_id,
-                "action": {"name": "submit_choice", "context": {"questionId": question_id, "selected": ["gRPC"]}},
+                "action": {
+                    "name": "submit_choice",
+                    "context": {"questionId": question_id, "selected": ["not-an-option-xyz"]},
+                },
             },
         )
         check(bad.status_code == 422, "invalid option value rejected", str(bad.status_code))
 
         action_body = {
-            "action_id": "verify_ok",
+            "action_id": f"verify_ok_{uuid.uuid4().hex[:8]}",
             "surface_id": surface_id,
-            "action": {"name": "submit_choice", "context": {"questionId": question_id, "selected": ["SSE"]}},
+            "action": {"name": "submit_choice", "context": {"questionId": question_id, "selected": [first_option]}},
         }
         outcome = client.post(f"/api/threads/{tid}/actions", json=action_body).json()
         check(outcome.get("duplicate") is False and outcome.get("run_id"), "action accepted, resume run created")
@@ -112,6 +119,12 @@ def main() -> None:
 
         replayed = sse_events(client, resume_run_id, last_event_id=2, limit_seconds=20)
         check(len(replayed) > 0, "Last-Event-ID replay returns events after cursor")
+
+        terminal_replay = sse_events(client, resume_run_id, last_event_id=999_999, limit_seconds=20)
+        check(
+            [e["type"] for e in terminal_replay] == ["RUN_FINISHED"],
+            "reconnect at terminal seq receives terminal frame and closes",
+        )
 
         artifact_run = client.post(
             f"/api/threads/{tid}/runs",
@@ -132,6 +145,27 @@ def main() -> None:
             "thread detail restores answered surface",
         )
 
+        race_tid, race_surface, race_question, race_option = asyncio.run(
+            fresh_awaiting_surface(BASE)
+        )
+        same_action_id = f"race_same_{uuid.uuid4().hex[:8]}"
+        same_id = asyncio.run(
+            race_posts(BASE, race_tid, race_surface, race_question, race_option, [same_action_id, same_action_id])
+        )
+        accepted = [r for r in same_id if r.status_code == 200 and not r.json()["duplicate"]]
+        check(len(accepted) == 1, "concurrent duplicate action_id resumes exactly once")
+        run_ids = {r.json()["run_id"] for r in same_id if r.status_code == 200 and r.json()["run_id"]}
+        check(len(run_ids) == 1, "duplicate race shares a single resume run", str(run_ids))
+
+        race2_tid, race2_surface, race2_question, race2_option = asyncio.run(
+            fresh_awaiting_surface(BASE)
+        )
+        distinct = asyncio.run(
+            race_posts(BASE, race2_tid, race2_surface, race2_question, race2_option, [f"race_a_{uuid.uuid4().hex[:8]}", f"race_b_{uuid.uuid4().hex[:8]}"])
+        )
+        statuses = sorted(r.status_code for r in distinct)
+        check(statuses == [200, 409], "concurrent distinct actions: one accepted, one rejected", str(statuses))
+
         deleted = client.delete(f"/api/threads/{tid}")
         check(deleted.status_code == 204, "delete thread")
 
@@ -140,6 +174,46 @@ def main() -> None:
         print(f"{len(failures)} check(s) failed: {failures}")
         sys.exit(1)
     print("all checks passed")
+
+
+async def fresh_awaiting_surface(base: str) -> tuple[str, str, str, str]:
+    async with httpx.AsyncClient(base_url=base, timeout=TIMEOUT) as client:
+        tid = (await client.post("/api/threads", json={"title": "race"})).json()["id"]
+        run_id = (
+            await client.post(
+                f"/api/threads/{tid}/runs",
+                json={"message": "quick decision needed. Use ask_choice with two options, first labeled Alpha."},
+            )
+        ).json()["run_id"]
+        async with client.stream("GET", f"/api/runs/{run_id}/events", timeout=None) as response:
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                payload = json.loads(line[5:])
+                if payload["type"] == "CUSTOM" and payload.get("name") == "a2ui.message":
+                    surfaces = (await client.get(f"/api/threads/{tid}/surfaces")).json()
+                    surface = next(s for s in surfaces if s["id"] == payload["value"]["surfaceId"])
+                    return tid, surface["id"], surface["question_id"], surface["options"][0]["value"]
+                if payload["type"] in ("RUN_FINISHED", "RUN_ERROR"):
+                    break
+    raise RuntimeError("no awaiting surface emitted")
+
+
+async def race_posts(
+    base: str, thread_id: str, surface_id: str, question_id: str, option: str, action_ids: list[str]
+) -> list[httpx.Response]:
+    bodies = [
+        {
+            "action_id": action_id,
+            "surface_id": surface_id,
+            "action": {"name": "submit_choice", "context": {"questionId": question_id, "selected": [option]}},
+        }
+        for action_id in action_ids
+    ]
+    async with httpx.AsyncClient(base_url=base, timeout=TIMEOUT) as client:
+        return await asyncio.gather(
+            *[client.post(f"/api/threads/{thread_id}/actions", json=body) for body in bodies]
+        )
 
 
 if __name__ == "__main__":

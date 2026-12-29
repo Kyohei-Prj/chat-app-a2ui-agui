@@ -2,10 +2,18 @@ import type { AguiEvent } from "../types/agui";
 
 const TERMINAL_TYPES = new Set(["RUN_FINISHED", "RUN_ERROR"]);
 const RECONNECT_DELAY_MS = 1000;
+const MAX_CONNECT_FAILURES = 5;
+const NON_RETRYABLE_STATUSES = new Set([403, 404, 409]);
+
+class FatalStreamError extends Error {}
 
 export function subscribeToRun(
   runId: string,
-  handlers: { onEvent: (event: AguiEvent) => void; onDone: () => void },
+  handlers: {
+    onEvent: (event: AguiEvent) => void;
+    onDone: () => void;
+    onError?: (message: string) => void;
+  },
 ): () => void {
   const controller = new AbortController();
   let stopped = false;
@@ -21,25 +29,40 @@ export function subscribeToRun(
   };
 
   async function runLoop() {
+    let failures = 0;
     while (!stopped && !closedByTerminal) {
       try {
-        await connectAndRead();
-      } catch {
+        if (await connectAndRead()) break;
+        failures += 1;
+      } catch (error) {
         if (stopped || closedByTerminal) break;
+        failures += 1;
+        if (error instanceof FatalStreamError) {
+          handlers.onError?.(error.message);
+          return;
+        }
       }
       if (stopped || closedByTerminal) break;
+      if (failures >= MAX_CONNECT_FAILURES) {
+        handlers.onError?.(`run stream disconnected after ${failures} attempts`);
+        return;
+      }
       await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAY_MS));
     }
-    if (!stopped) handlers.onDone();
+    if (!stopped && !closedByTerminal) handlers.onDone();
   }
 
-  async function connectAndRead() {
+  async function connectAndRead(): Promise<boolean> {
     const query = lastSeq > 0 ? `?last_event_id=${lastSeq}` : "";
     const response = await fetch(`/api/runs/${runId}/events${query}`, {
       signal: controller.signal,
       headers: { Accept: "text/event-stream" },
     });
-    if (!response.ok || !response.body) throw new Error(`SSE connect failed: ${response.status}`);
+    if (!response.ok || !response.body) {
+      const message = `SSE connect failed: ${response.status}`;
+      if (NON_RETRYABLE_STATUSES.has(response.status)) throw new FatalStreamError(message);
+      throw new Error(message);
+    }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -56,6 +79,7 @@ export function subscribeToRun(
         frameEnd = buffer.indexOf("\n\n");
       }
     }
+    return closedByTerminal;
   }
 
   function consumeFrame(frame: string) {

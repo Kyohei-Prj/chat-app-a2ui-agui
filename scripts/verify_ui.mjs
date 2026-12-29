@@ -35,9 +35,8 @@ async function pollUntil(predicate, timeoutMs) {
 
 async function waitRunFinished() {
   const started = await pollUntil(() => stopButton.isVisible(), 15_000);
-  if (!started) return;
-  const finished = await pollUntil(async () => !(await stopButton.isVisible()), 180_000);
-  check(finished, "run reached a terminal state");
+  if (!started) return false;
+  return await pollUntil(async () => !(await stopButton.isVisible()), 180_000);
 }
 
 try {
@@ -46,10 +45,15 @@ try {
   await page.getByRole("button", { name: "+ New" }).click();
   check(true, "app loaded and new chat created");
 
-  // 3-5. message -> agent -> A2UI question surface renders
+  // 3-5. message -> agent -> A2UI question surface renders, surviving a mid-stream reload
   await sendChat("realtime通信方式を決めたい。ask_choiceツールでSSEとWebSocketの2択を尋ねてください。");
+  check(await pollUntil(() => stopButton.isVisible(), 30_000), "run observable as running");
+  await page.reload();
   await page.waitForSelector(".a2ui-surface", { timeout: 180_000 });
-  await waitRunFinished();
+  check(
+    await pollUntil(async () => !(await stopButton.isVisible()), 60_000),
+    "run state converges after mid-stream reload",
+  );
   const radios = page.locator(".a2ui-surface input[type=radio]");
   check((await radios.count()) === 2, "ChoicePicker rendered 2 radio options");
   await page.screenshot({ path: `${OUT}/01-question.png` });
@@ -57,7 +61,7 @@ try {
   // 6-7. select option, submit, resumed run answers
   await radios.nth(0).check();
   await page.locator(".a2ui-surface button", { hasText: "Submit" }).click();
-  await waitRunFinished();
+  check(await waitRunFinished(), "resume run reached terminal state");
   await page.waitForSelector("text=回答済み", { timeout: 30_000 });
   check(true, "surface marked answered after submit");
   const assistantTexts = await page.locator(".bg-zinc-800").allTextContents();
@@ -67,7 +71,7 @@ try {
   // 8-9. artifact generation opens the pane
   await sendChat("今の決定をmarkdownの設計メモとしてcreate_artifactツールで保存してください。");
   await page.waitForSelector(".artifact-pane .markdown-body", { timeout: 180_000 });
-  await waitRunFinished();
+  check(await waitRunFinished(), "artifact run reached terminal state");
   const artifactText = await page.locator(".artifact-pane .markdown-body").first().textContent();
   check((artifactText ?? "").trim().length > 0, "artifact pane shows markdown content");
   await page.screenshot({ path: `${OUT}/03-artifact.png` });

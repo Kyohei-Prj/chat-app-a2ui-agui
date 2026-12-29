@@ -13,6 +13,7 @@ interface ChatState extends EventReducedState {
   activeThreadId: string | null;
   activeArtifactId: string | null;
   activeRunId: string | null;
+  actionIds: Record<string, string>;
 
   loadThreads: () => Promise<void>;
   createThread: () => Promise<void>;
@@ -48,6 +49,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   activeArtifactId: null,
   runStatus: "idle" as RunStatus,
   activeRunId: null,
+  actionIds: {},
   errorMessage: null,
 
   loadThreads: async () => {
@@ -85,6 +87,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       runStatus: "idle",
       activeRunId: null,
       errorMessage: null,
+      actionIds: {},
     });
     await resumeIfRunActive(detail.runs);
   },
@@ -134,6 +137,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       onDone: () => {
         unsubscribeRun = null;
       },
+      onError: (message) => {
+        unsubscribeRun = null;
+        set({ errorMessage: message, runStatus: "error" });
+      },
     });
   },
 
@@ -152,9 +159,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const threadId = state.activeThreadId;
     if (threadId === null) return;
     if (state.surfaces.find((surface) => surface.id === surfaceId)?.status === "answered") return;
+    const actionId = state.actionIds[surfaceId] ?? crypto.randomUUID();
+    set((current) => ({ actionIds: { ...current.actionIds, [surfaceId]: actionId } }));
     try {
       const outcome = await api.submitAction(threadId, {
-        action_id: crypto.randomUUID(),
+        action_id: actionId,
         surface_id: surfaceId,
         action,
       });
@@ -183,6 +192,7 @@ async function resumeIfRunActive(runs: { id: string; status: string }[]): Promis
   const latest = runs.at(-1);
   if (latest === undefined) return;
   if (latest.status === "running") {
+    useChatStore.setState({ runStatus: "running" });
     useChatStore.getState().subscribeToActiveRun(latest.id);
   } else if (latest.status === "waiting_input") {
     useChatStore.setState({ runStatus: "waiting_input" });

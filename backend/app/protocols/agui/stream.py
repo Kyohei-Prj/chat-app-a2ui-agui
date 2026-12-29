@@ -6,9 +6,12 @@ from ag_ui.core import BaseEvent
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.db.models import AgentEvent
+from app.db.models import AgentEvent, AgentRun, RunStatus
 
 TERMINAL_EVENT_TYPES = frozenset({"RUN_FINISHED", "RUN_ERROR"})
+TERMINAL_DB_STATUSES = frozenset(
+    {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.WAITING_INPUT}
+)
 
 
 @dataclass
@@ -97,8 +100,8 @@ async def sse_event_source(run_id: str, last_event_id: int):
         for seq, _type, payload in replayed:
             yield sse_frame(seq, payload)
             cursor = seq
-        if event_log.is_finished(run_id):
-            async for frame in _tail_terminal(run_id, cursor):
+        if event_log.is_finished(run_id) or await _db_run_terminal(run_id):
+            async for frame in _tail_terminal(run_id):
                 yield frame
             return
         async for frame in _tail_live(run_id, queue, cursor):
@@ -107,10 +110,18 @@ async def sse_event_source(run_id: str, last_event_id: int):
         event_log.unsubscribe(run_id, queue)
 
 
-async def _tail_terminal(run_id: str, cursor: int):
+async def _db_run_terminal(run_id: str) -> bool:
+    async with SessionLocal() as db:
+        row = (
+            await db.execute(select(AgentRun).where(AgentRun.id == run_id))
+        ).scalar_one_or_none()
+        return row is not None and row.status in TERMINAL_DB_STATUSES
+
+
+async def _tail_terminal(run_id: str):
     last = await _last_event(run_id)
-    if last is not None and last[0] > cursor and last[1] in TERMINAL_EVENT_TYPES:
-        yield sse_frame(*last)
+    if last is not None and last[1] in TERMINAL_EVENT_TYPES:
+        yield sse_frame(last[0], last[2])
 
 
 async def _tail_live(run_id: str, queue: asyncio.Queue, cursor: int):

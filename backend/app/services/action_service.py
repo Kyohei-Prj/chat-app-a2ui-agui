@@ -1,11 +1,13 @@
 import asyncio
 
 from pydantic import BaseModel
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
 from app.db.models import Action, A2uiSurface, AgentRun, Message, RunStatus, SurfaceStatus, new_id
 from app.protocols.a2ui.validator import ActionRejected, resolve_labels, validate_choice_action
-from app.services.run_service import execute_run
+from app.services.run_service import execute_run, spawn_run
 
 
 class ActionBody(BaseModel):
@@ -34,16 +36,21 @@ async def submit_action(thread_id: str, body: ActionBody) -> ActionOutcome:
         run = await db.get(AgentRun, surface.run_id)
         if run is None or run.thread_id != thread_id:
             raise SurfaceNotFound(f"surface {body.surface_id} does not belong to thread {thread_id}")
-        if surface.status != SurfaceStatus.AWAITING_INPUT:
-            raise SurfaceNotAwaiting(f"surface {body.surface_id} is not awaiting input")
 
         selected = _validate(surface, body)
         labels = resolve_labels(surface, selected)
         answer_text = "The user selected: " + ", ".join(labels)
 
+        claim = await db.execute(
+            update(A2uiSurface)
+            .where(A2uiSurface.id == surface.id, A2uiSurface.status == SurfaceStatus.AWAITING_INPUT)
+            .values(status=SurfaceStatus.ANSWERED)
+        )
+        if claim.rowcount == 0:
+            raise SurfaceNotAwaiting(f"surface {body.surface_id} is not awaiting input")
+
         answer_message = Message(id=new_id(), thread_id=thread_id, role="user", content=answer_text)
         resume_run = AgentRun(id=new_id(), thread_id=thread_id, status=RunStatus.RUNNING)
-        surface.status = SurfaceStatus.ANSWERED
         run.status = RunStatus.COMPLETED
         db.add_all(
             [
@@ -65,9 +72,19 @@ async def submit_action(thread_id: str, body: ActionBody) -> ActionOutcome:
                 ),
             ]
         )
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            existing = await db.get(Action, body.action_id)
+            if existing is None:
+                raise
+            run_id = existing.payload.get("resume_run_id")
+            return ActionOutcome(
+                duplicate=True, run_id=run_id, thread_id=thread_id, events_url=_events_url(run_id)
+            )
 
-    asyncio.create_task(execute_run(resume_run.id, thread_id, answer_text, answer_message.id))
+    spawn_run(execute_run(resume_run.id, thread_id, answer_text, answer_message.id))
     return ActionOutcome(
         duplicate=False,
         run_id=resume_run.id,

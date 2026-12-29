@@ -19,6 +19,14 @@ from app.protocols.agui.converter import AdkToAguiConverter, RunState
 from app.protocols.agui.stream import event_log
 
 SESSIONS = InMemorySessionService()
+_active_tasks: set[asyncio.Task] = set()
+
+
+def spawn_run(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _active_tasks.add(task)
+    task.add_done_callback(_active_tasks.discard)
+    return task
 
 
 async def start_run(thread_id: str, message: str) -> AgentRun:
@@ -31,7 +39,7 @@ async def start_run(thread_id: str, message: str) -> AgentRun:
         if thread.title == "New Chat":
             thread.title = message[:40]
         await db.commit()
-    asyncio.create_task(execute_run(run.id, thread_id, message, user_message.id))
+    spawn_run(execute_run(run.id, thread_id, message, user_message.id))
     return run
 
 

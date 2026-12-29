@@ -16,10 +16,7 @@ export function applyAguiEvent(state: EventReducedState, event: AguiEvent): Even
     case "TEXT_MESSAGE_START":
       return {
         ...state,
-        items: [
-          ...state.items,
-          { kind: "message", id: event.messageId, role: "assistant", content: "", streaming: true },
-        ],
+        items: upsertMessage(state.items, event.messageId, ""),
       };
     case "TEXT_MESSAGE_CONTENT":
       return { ...state, items: appendDelta(state.items, event.messageId, event.delta) };
@@ -78,6 +75,16 @@ function applyCustomEvent(state: EventReducedState, event: Extract<AguiEvent, { 
     return { ...state, artifacts: [...state.artifacts, artifact] };
   }
   return state;
+}
+
+function upsertMessage(items: ChatItem[], messageId: string, content: string): ChatItem[] {
+  const exists = items.some((item) => item.kind === "message" && item.id === messageId);
+  if (exists) {
+    return items.map((item) =>
+      item.kind === "message" && item.id === messageId ? { ...item, content, streaming: true } : item,
+    );
+  }
+  return [...items, { kind: "message", id: messageId, role: "assistant", content, streaming: true }];
 }
 
 function appendDelta(items: ChatItem[], messageId: string, delta: string): ChatItem[] {

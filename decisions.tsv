@@ -1,0 +1,10 @@
+ts	phase	decision	why	evidence	result
+2026-12-29T12:55:56Z	frame	grounded every protocol claim against the real environment before coding	the plan doc was LLM-drafted; versions and API shapes could be wrong	npm view @a2ui/react (0.17.3), PyPI ag-ui-protocol (1.0.1), google-adk (2.17.1), live llama-server :9931	all confirmed, 2 corrections found
+2026-12-29T12:55:56Z	frame	use A2UI v1.0 with ChoicePicker, not RadioGroup	basic catalog v1 has no RadioGroup; ChoicePicker variant mutuallyExclusive is the radio equivalent	node_modules/@a2ui/web_core/src/v1_0/schemas/catalogs/basic/catalog.json	confirmed from bundled spec
+2026-12-29T12:55:56Z	design	skip shadcn/ui and DOMPurify, keep Tailwind + react-markdown	laziness protocol; react-markdown without rehype-raw cannot emit HTML	AGENTS.md minimalism rule	decided, to revisit if UI needs it
+2026-12-29T13:44:38Z	backend	built ADK->AG-UI converter, run event log, A2UI compiler, action validation	plan sections 1-3; single writer per run keeps seq ordered	backend/app/	server runs
+2026-12-29T13:44:38Z	verify	scripts/verify_backend.py covers the full API-level predicate in 20 checks	re-runnable lever instead of one-off curl	scripts/verify_backend.py output: all checks passed	20/20 PASS incl. idempotent duplicate action and Last-Event-ID replay
+2026-12-29T14:56:10Z	frontend	wrote React app: SSE client with Last-Event-ID reconnect, event reducer, zustand stores, A2UIHost	plan sections 4-6; MessageProcessor per thread with unifiedOutbound actions	frontend/src/	tsc clean, vite build ok
+2026-12-29T14:56:24Z	frontend	wrote React app with SSE client, event reducer, zustand stores, A2UIHost	plan sections 4-6; MessageProcessor per thread with unifiedOutbound actions	frontend/src/	tsc clean, vite build ok
+2026-12-29T14:56:32Z	verify	browser scenario passes end to end	the 13-step MVP predicate from the plan, driven in real chromium	scripts/verify_ui.mjs output: 8/8 PASS	all UI checks passed
+2026-12-29T14:56:32Z	verify	A2UI surface card switched to light theme	catalog theme follows prefers-color-scheme and dark card made question text unreadable	/tmp/opencode/ui-evidence/01-question.png	text readable after fix

@@ -28,6 +28,7 @@ def make_ask_choice(state: RunState):
                     run_id=state.run_id,
                     status=SurfaceStatus.AWAITING_INPUT,
                     question_id=question_id,
+                    question=question,
                     options=options,
                     definition=definition,
                 )

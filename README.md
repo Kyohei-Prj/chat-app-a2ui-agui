@@ -61,13 +61,16 @@ Configuration lives in `backend/.env` (defaults in `backend/app/core/config.py`)
 `LLM_BASE_URL`, `LLM_MODEL`, `DB_PATH`. Leave `LLM_MODEL` empty to auto-detect the model
 from the server's `/v1/models`.
 
+The question-surface change added `a2ui_surfaces.question` and `answer_labels` columns.
+`create_all` does not alter existing tables, so delete `data/chat.db*` once when upgrading.
+
 ## Verify
 
 Both harnesses drive the real stack (live llama-server behind them).
 
 ```bash
-cd backend && uv run python ../scripts/verify_backend.py   # 20 API-level checks
-cd scripts && bun install && node verify_ui.mjs            # 8 browser checks (Playwright)
+cd backend && uv run python ../scripts/verify_backend.py   # API-level checks
+cd scripts && bun install && node verify_ui.mjs            # browser checks (Playwright)
 ```
 
 `verify_backend.py` covers thread CRUD, SSE streaming, the question/resume loop, option
@@ -76,14 +79,20 @@ terminal reconnect, artifacts, and reload restore.
 `verify_ui.mjs` walks the full scenario in a browser, including a mid-stream page reload,
 and saves screenshots to `/tmp/opencode/ui-evidence/`.
 
+## Question surfaces in the transcript
+
+An `ask_choice` question renders inline in the chat as an interactive A2UI card. After
+the answer posts, the card collapses to a static summary (question, options, the chosen
+one marked) and the chosen label is appended as a user message bubble. The summary and
+the bubble are persisted, so a reload shows the same transcript: the answer survives as
+`a2ui_surfaces.answer_labels` plus a label-only user message.
+
 ## Known limitations
 
 - ADK sessions live in memory. After a server restart the conversation is rebuilt from
   persisted text messages, so past tool-call structure is not restored.
 - The SSE client retries a dropped connection up to five times, then surfaces the error in
   the chat pane. Reloading a thread with a running agent resubscribes to the live stream.
-- Answered surfaces re-render unselected after a reload. The answered badge and the
-  transcript line carry the selection.
 
 ## Layout
 
@@ -95,7 +104,7 @@ backend/app/
   services/     run lifecycle, action validation + resume
   db/           SQLAlchemy models (7 tables), async engine
 frontend/src/
-  components/   layout panes, chat, a2ui host, artifact viewer
+  components/   layout panes, chat, a2ui question cards, artifact viewer
   lib/          api client, SSE client, event reducer
   stores/       zustand chat + layout stores
 scripts/        verification harnesses

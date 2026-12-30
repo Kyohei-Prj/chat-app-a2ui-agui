@@ -14,6 +14,8 @@ export type AguiEvent =
 export interface A2uiMessageValue {
   surfaceId: string;
   messages: unknown[];
+  question: string;
+  options: { label: string; value: string }[];
 }
 
 export interface ArtifactCreatedValue {

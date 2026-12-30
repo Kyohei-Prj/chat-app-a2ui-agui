@@ -1,4 +1,3 @@
-import { A2UIHost } from "../a2ui/A2UIHost";
 import { ChatInput } from "../chat/ChatInput";
 import { MessageList } from "../chat/MessageList";
 import { useChatStore } from "../../stores/chatStore";
@@ -50,7 +49,6 @@ export function ChatPane() {
 
       <div className="flex-1 overflow-y-auto">
         <MessageList />
-        {activeThreadId !== null && <A2UIHost threadId={activeThreadId} />}
       </div>
 
       <ChatInput />

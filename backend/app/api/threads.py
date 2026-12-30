@@ -62,7 +62,11 @@ async def get_thread(thread_id: str) -> dict:
             await db.execute(select(AgentRun).where(AgentRun.thread_id == thread_id))
         ).scalars().all()
         surfaces = (
-            await db.execute(select(A2uiSurface).where(A2uiSurface.run_id.in_([r.id for r in runs])))
+            await db.execute(
+                select(A2uiSurface)
+                .where(A2uiSurface.run_id.in_([r.id for r in runs]))
+                .order_by(A2uiSurface.created_at)
+            )
         ).scalars().all()
         artifacts = (
             await db.execute(select(Artifact).where(Artifact.thread_id == thread_id))
@@ -81,6 +85,9 @@ async def get_thread(thread_id: str) -> dict:
                     "status": s.status,
                     "definition": s.definition,
                     "options": s.options,
+                    "question": s.question,
+                    "answer_labels": s.answer_labels,
+                    "created_at": s.created_at.isoformat(),
                 }
                 for s in surfaces
             ],

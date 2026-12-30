@@ -58,12 +58,21 @@ try {
   check((await radios.count()) === 2, "ChoicePicker rendered 2 radio options");
   await page.screenshot({ path: `${OUT}/01-question.png` });
 
-  // 6-7. select option, submit, resumed run answers
+  // 6-7. select option, submit: card collapses to an answered summary plus a user bubble
   await radios.nth(0).check();
   await page.locator(".a2ui-surface button", { hasText: "Submit" }).click();
   check(await waitRunFinished(), "resume run reached terminal state");
-  await page.waitForSelector("text=回答済み", { timeout: 30_000 });
-  check(true, "surface marked answered after submit");
+  await page.waitForSelector(".answered-card", { timeout: 30_000 });
+  check((await page.locator(".a2ui-surface").count()) === 0, "interactive card removed after answer");
+  const chosenText = await page.locator(".answered-card li", { hasText: "✓" }).first().textContent();
+  check((chosenText ?? "").includes("✓"), "answered card marks the chosen option", (chosenText ?? "").trim());
+  const chosenLabel = (chosenText ?? "").replace("✓", "").trim();
+  const answerBubbles = await page.locator(".bg-blue-600").allTextContents();
+  check(
+    answerBubbles.some((t) => t.trim() === chosenLabel),
+    "user answer bubble shows the chosen label",
+    chosenLabel,
+  );
   const assistantTexts = await page.locator(".bg-zinc-800").allTextContents();
   check(assistantTexts.some((t) => t.trim().length > 0), "resumed run produced assistant text");
   await page.screenshot({ path: `${OUT}/02-answered.png` });
@@ -76,15 +85,20 @@ try {
   check((artifactText ?? "").trim().length > 0, "artifact pane shows markdown content");
   await page.screenshot({ path: `${OUT}/03-artifact.png` });
 
-  // 10-13. reload restores chat, surface, and artifact
+  // 10-13. reload restores the answered summary, the answer bubble, and the artifact
   await page.reload();
-  await page.waitForSelector(".a2ui-surface", { timeout: 30_000 });
-  await page.waitForSelector("text=回答済み", { timeout: 10_000 });
+  await page.waitForSelector(".answered-card", { timeout: 30_000 });
+  const restoredChosen = await page.locator(".answered-card li", { hasText: "✓" }).first().textContent();
+  check((restoredChosen ?? "").includes(chosenLabel), "answered card keeps the choice after reload");
   await page.waitForSelector(".artifact-pane .markdown-body", { timeout: 30_000 });
   const userBubbles = await page.locator(".bg-blue-600").allTextContents();
   check(
     userBubbles.some((t) => t.includes("realtime通信方式")),
     "chat history restored after reload",
+  );
+  check(
+    userBubbles.some((t) => t.trim() === chosenLabel),
+    "answer bubble restored after reload",
   );
   await page.screenshot({ path: `${OUT}/04-restored.png` });
 } catch (error) {

@@ -92,7 +92,15 @@ async def emit_surface_event(run_id: str, surface_id: str | None) -> None:
         return
     await event_log.append(
         run_id,
-        CustomEvent(name="a2ui.message", value={"surfaceId": surface.id, "messages": surface.definition}),
+        CustomEvent(
+            name="a2ui.message",
+            value={
+                "surfaceId": surface.id,
+                "messages": surface.definition,
+                "question": surface.question,
+                "options": surface.options,
+            },
+        ),
     )
 
 

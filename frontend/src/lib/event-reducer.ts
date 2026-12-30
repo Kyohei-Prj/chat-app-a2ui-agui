@@ -58,8 +58,21 @@ function applyCustomEvent(state: EventReducedState, event: Extract<AguiEvent, { 
       ? state.surfaces.map((surface) =>
           surface.id === value.surfaceId ? { ...surface, messages: value.messages } : surface,
         )
-      : [...state.surfaces, { id: value.surfaceId, status: "awaiting_input" as const, messages: value.messages }];
-    return { ...state, surfaces, runStatus: "waiting_input" };
+      : [
+          ...state.surfaces,
+          {
+            id: value.surfaceId,
+            status: "awaiting_input" as const,
+            messages: value.messages,
+            question: value.question,
+            options: value.options,
+            answerLabels: null,
+          },
+        ];
+    const items = state.items.some((item) => item.kind === "question" && item.id === value.surfaceId)
+      ? state.items
+      : [...state.items, { kind: "question" as const, id: value.surfaceId }];
+    return { ...state, items, surfaces, runStatus: "waiting_input" };
   }
   if (event.name === "artifact.created") {
     const value = event.value as ArtifactCreatedValue;

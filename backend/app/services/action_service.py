@@ -44,12 +44,12 @@ async def submit_action(thread_id: str, body: ActionBody) -> ActionOutcome:
         claim = await db.execute(
             update(A2uiSurface)
             .where(A2uiSurface.id == surface.id, A2uiSurface.status == SurfaceStatus.AWAITING_INPUT)
-            .values(status=SurfaceStatus.ANSWERED)
+            .values(status=SurfaceStatus.ANSWERED, answer_labels=labels)
         )
         if claim.rowcount == 0:
             raise SurfaceNotAwaiting(f"surface {body.surface_id} is not awaiting input")
 
-        answer_message = Message(id=new_id(), thread_id=thread_id, role="user", content=answer_text)
+        answer_message = Message(id=new_id(), thread_id=thread_id, role="user", content=", ".join(labels))
         resume_run = AgentRun(id=new_id(), thread_id=thread_id, status=RunStatus.RUNNING)
         run.status = RunStatus.COMPLETED
         db.add_all(

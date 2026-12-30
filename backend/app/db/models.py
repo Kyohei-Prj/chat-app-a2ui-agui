@@ -79,7 +79,9 @@ class A2uiSurface(Base):
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String, default=SurfaceStatus.AWAITING_INPUT)
     question_id: Mapped[str] = mapped_column(String)
+    question: Mapped[str] = mapped_column(Text, default="")
     options: Mapped[list] = mapped_column(JSON)
+    answer_labels: Mapped[list | None] = mapped_column(JSON, nullable=True)
     definition: Mapped[list] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 

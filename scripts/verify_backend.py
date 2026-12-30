@@ -70,6 +70,10 @@ def main() -> None:
         surface_id = custom["value"]["surfaceId"]
         messages = custom["value"]["messages"]
         check(len(messages) == 3, "surface carries 3 A2UI v1.0 messages")
+        check(
+            bool(custom["value"].get("question")) and len(custom["value"].get("options", [])) >= 2,
+            "a2ui.message event carries question and options",
+        )
         components = messages[1]["updateComponents"]["components"]
         check(
             any(c["component"] == "ChoicePicker" for c in components),
@@ -140,9 +144,21 @@ def main() -> None:
         roles = [m["role"] for m in restored["messages"]]
         check("user" in roles and "assistant" in roles, "thread detail restores messages", str(roles))
         check(len(restored["artifacts"]) >= 1, "thread detail restores artifacts")
+        answered_surface = next((s for s in restored["surfaces"] if s["status"] == "answered"), None)
+        check(answered_surface is not None, "thread detail restores answered surface")
+        first_label = surface_row["options"][0]["label"]
         check(
-            any(s["status"] == "answered" for s in restored["surfaces"]),
-            "thread detail restores answered surface",
+            answered_surface is not None and answered_surface.get("answer_labels") == [first_label],
+            "answered surface carries answer labels",
+            str(answered_surface.get("answer_labels") if answered_surface else None),
+        )
+        check(
+            any(m["role"] == "user" and m["content"] == first_label for m in restored["messages"]),
+            "answer persisted as label-only user message",
+        )
+        check(
+            answered_surface is not None and "created_at" in answered_surface,
+            "surface row carries created_at for timeline ordering",
         )
 
         race_tid, race_surface, race_question, race_option = asyncio.run(

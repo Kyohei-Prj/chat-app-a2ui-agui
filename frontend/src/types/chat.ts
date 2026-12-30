@@ -18,15 +18,24 @@ export interface Artifact {
 
 export type SurfaceStatus = "awaiting_input" | "answered";
 
+export interface ChoiceOption {
+  label: string;
+  value: string;
+}
+
 export interface SurfaceState {
   id: string;
   status: SurfaceStatus;
   messages: unknown[];
+  question: string;
+  options: ChoiceOption[];
+  answerLabels: string[] | null;
 }
 
 export type ChatItem =
   | { kind: "message"; id: string; role: "user" | "assistant"; content: string; streaming?: boolean }
-  | { kind: "tool"; id: string; name: string; done: boolean };
+  | { kind: "tool"; id: string; name: string; done: boolean }
+  | { kind: "question"; id: string };
 
 export type RunStatus = "idle" | "running" | "waiting_input" | "completed" | "error";
 
@@ -34,7 +43,16 @@ export interface ThreadDetail {
   thread: Thread;
   messages: { id: string; role: string; content: string; created_at: string }[];
   runs: { id: string; status: string }[];
-  surfaces: { id: string; run_id: string; status: string; definition: unknown[]; options: { label: string; value: string }[] }[];
+  surfaces: {
+    id: string;
+    run_id: string;
+    status: string;
+    definition: unknown[];
+    options: ChoiceOption[];
+    question: string;
+    answer_labels: string[] | null;
+    created_at: string;
+  }[];
   artifacts: Artifact[];
 }
 

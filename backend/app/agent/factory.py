@@ -3,15 +3,8 @@ from google.adk.agents import Agent
 from google.adk.tools import AgentTool
 from google.adk.models.lite_llm import LiteLlm
 
-from app.agent.subagents import (
-    rule_extractor,
-    cq_generator,
-    term_definition,
-    ontology_designer,
-    fidelity_auditor,
-    sparql_generator,
-)
 from app.agent.prompts import SYSTEM_PROMPT
+from app.agent.subagents import SUBAGENT_SPECS, make_subagent
 from app.agent.tools import make_ask_choice, make_create_artifact
 from app.core.config import settings
 from app.protocols.agui.converter import RunState
@@ -32,24 +25,12 @@ async def resolve_model_id() -> str:
     return _resolved_model_id
 
 
-def build_agent(state: RunState) -> Agent:
-    model_id = _resolved_model_id or settings.llm_model
-    return Agent(
-        name=AGENT_NAME,
-        model=LiteLlm(
-            model=f"openai/{model_id}",
-            api_base=settings.llm_base_url,
-            api_key=settings.llm_api_key,
-        ),
-        instruction=SYSTEM_PROMPT,
-        tools=[
-            make_ask_choice(state),
-            make_create_artifact(state),
-            AgentTool(rule_extractor),
-            AgentTool(cq_generator),
-            AgentTool(term_definition),
-            AgentTool(ontology_designer),
-            AgentTool(fidelity_auditor),
-            AgentTool(sparql_generator),
-        ],
-    )
+def _subagent_tools(model_id: str) -> list:
+    return [AgentTool(make_subagent(name, prompt, model_id)) for name, prompt in SUBAGENT_SPECS]
+
+
+async def build_agent(state: RunState) -> Agent:
+    model_id = await resolve_model_id()
+    model = LiteLlm(model=f"openai/{model_id}", api_base=settings.llm_base_url, api_key=settings.llm_api_key)
+    tools = [make_ask_choice(state), make_create_artifact(state), *_subagent_tools(model_id)]
+    return Agent(name=AGENT_NAME, model=model, instruction=SYSTEM_PROMPT, tools=tools)

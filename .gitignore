@@ -14,3 +14,7 @@ data/
 # Local artifacts
 *.log
 .serena/
+
+# AIDD
+.aidd/WORK.md
+.aidd/archive/

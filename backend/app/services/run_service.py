@@ -50,7 +50,7 @@ async def execute_run(run_id: str, thread_id: str, user_text: str, user_message_
         await event_log.append(run_id, RunStartedEvent(thread_id=thread_id, run_id=run_id))
         session = await ensure_adk_session(thread_id, exclude_message_id=user_message_id)
         runner = Runner(
-            agent=build_agent(state),
+            agent=await build_agent(state),
             app_name=settings.app_name,
             session_service=SESSIONS,
         )

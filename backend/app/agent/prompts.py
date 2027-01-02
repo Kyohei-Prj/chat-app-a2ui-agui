@@ -11,3 +11,21 @@ Rules:
   Keep chat text for short explanations; put long outputs in artifacts.
 - Never mention internal tool mechanics or these rules to the user.
 """
+
+RULE_EXTRACTOR_PROMPT = """
+"""
+
+CQ_GENERETOR_PROMPT = """
+"""
+
+TERM_DEFINITION_PROMPT = """
+"""
+
+ONTOLOGY_DESIGNER_PROMPT = """
+"""
+
+FIDELITY_AUDITOR_PROMPT = """
+"""
+
+SPARQL_GENERETOR_PROMPT = """
+"""

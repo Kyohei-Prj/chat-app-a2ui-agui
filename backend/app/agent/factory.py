@@ -1,14 +1,22 @@
 import httpx
 from google.adk.agents import Agent
+from google.adk.tools import AgentTool
 from google.adk.models.lite_llm import LiteLlm
 
+from app.agent.subagents import (
+    rule_extractor,
+    cq_generator,
+    term_definition,
+    ontology_designer,
+    fidelity_auditor,
+    sparql_generator,
+)
 from app.agent.prompts import SYSTEM_PROMPT
 from app.agent.tools import make_ask_choice, make_create_artifact
 from app.core.config import settings
 from app.protocols.agui.converter import RunState
 
 AGENT_NAME = "chat_agent"
-
 _resolved_model_id: str | None = None
 
 
@@ -34,5 +42,14 @@ def build_agent(state: RunState) -> Agent:
             api_key=settings.llm_api_key,
         ),
         instruction=SYSTEM_PROMPT,
-        tools=[make_ask_choice(state), make_create_artifact(state)],
+        tools=[
+            make_ask_choice(state),
+            make_create_artifact(state),
+            AgentTool(rule_extractor),
+            AgentTool(cq_generator),
+            AgentTool(term_definition),
+            AgentTool(ontology_designer),
+            AgentTool(fidelity_auditor),
+            AgentTool(sparql_generator),
+        ],
     )

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --sidebar-width: 250px;
   --artifact-width: 420px;
 }

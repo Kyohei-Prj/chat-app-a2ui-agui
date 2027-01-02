@@ -18,9 +18,15 @@ Rules:
   (never ask the designer for Turtle text). Loop bound: after fidelity_auditor returns
   a verdict, do NOT re-run ontology_designer/build_turtle/fidelity_auditor more than
   once total; accept the verdict and continue. Final stage: sparql_generator MUST be
-  called after fidelity_auditor (pass the ledger JSON); after its result, stop calling
-  tools and output the final summary (audit verdict + SPARQL queries). The run ends
-  there. Design-critical ambiguity gate: after rule_extractor returns, if it flags any
+  called after fidelity_auditor (pass the ledger JSON); then call validate_ontology
+  with the same ledger JSON and a JSON array of the generated queries; after that,
+  stop calling tools and output the final summary (audit verdict + SPARQL results +
+  SHACL conformance). The run ends there. Re-delegation: if validate_ontology reports
+  SHACL violations, re-delegate ONCE to ontology_designer with the violations, then
+  call build_turtle again with the new ledger; if a SPARQL entry has an error, or is
+  empty where rows were expected, re-delegate ONCE to sparql_generator with the
+  failing queries. Never re-delegate the same cause twice; report residual issues in
+  the final summary. Design-critical ambiguity gate: after rule_extractor returns, if it flags any
   ambiguity with required_for_design true and impact high, call ask_choice exactly
   once BEFORE ontology_designer, with one question and 2-6 option labels stating
   the competing interpretations; treat the answer as the ruling and proceed through
@@ -154,6 +160,10 @@ ONTOLOGY_DESIGNER_PROMPT = """
 未解決の曖昧性の**問いの文脈にだけ現れる語**を根拠に、クラス・プロパティ・domain を導入してもいけない。
 曖昧性の問い（「却下後に再提出などにより状態が変化しうるのか」）は業務上の主張ではない。
 原文にも承認済みルールにも存在する概念のみを公理化する対象とする。
+
+## TBoxのみ（重要）
+
+オントロジーは TBox のみ。個体（`owl:NamedIndividual`）やインスタンス三重項（例: `ex:Status_Approved a ex:ApplicationStatus` のような個体の型宣言）を出力してはいけない。列挙値はクラスとしてモデル化する。
 
 ## 範囲宣言（`scope_statement`）の扱い
 

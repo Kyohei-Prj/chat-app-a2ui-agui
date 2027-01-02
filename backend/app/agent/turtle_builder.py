@@ -61,7 +61,7 @@ def _assertion_triple(axiom: dict) -> tuple | None:
 def _add_assertion(graph: Graph, axiom: dict) -> bool:
     try:
         triple = _assertion_triple(axiom)
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, AttributeError):
         return False
     if triple is None:
         return False

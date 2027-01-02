@@ -1,4 +1,4 @@
-"""Offline wiring smoke: root agent builds with six tool-less AgentTool children.
+"""Offline wiring smoke: root agent builds with six tool-less AgentTool children and 10 root tools.
 
 Requires a running llama-server (default http://localhost:9931). Exits non-zero on failure.
 
@@ -59,10 +59,10 @@ def check_prompts() -> None:
 def check_root(root) -> None:
     names = [getattr(tool, "__name__", None) or tool.name for tool in root.tools]
     assert root.name == "chat_agent", root.name
-    assert len(root.tools) == 9, names
-    expected = {"ask_choice", "create_artifact", "build_turtle"}
+    assert len(root.tools) == 10, names
+    expected = {"ask_choice", "create_artifact", "build_turtle", "validate_ontology"}
     assert expected <= set(names), names
-    print("PASS: root has 9 tools including ask_choice, create_artifact, build_turtle")
+    print("PASS: root has 10 tools including ask_choice, create_artifact, build_turtle, validate_ontology")
 
 
 def check_child(child) -> None:

@@ -3,6 +3,7 @@ import uuid
 from sqlalchemy import select
 
 from app.agent.turtle_builder import convert
+from app.agent.validator import validate_ledger
 from app.db.database import SessionLocal
 from app.db.models import A2uiSurface, Artifact, SurfaceStatus
 from app.protocols.agui.converter import RunState
@@ -86,6 +87,17 @@ def make_build_turtle(state: RunState):
         return {**saved, "skipped": skipped}
 
     return build_turtle
+
+
+def validate_ontology(ledger_json: str, queries_json: str) -> dict:
+    """Run the generated SPARQL queries against the ledger-built ontology graph and SHACL-validate it.
+
+    queries_json is a JSON array of sparql_generator query objects (each with a "sparql" key).
+    """
+    try:
+        return validate_ledger(ledger_json, queries_json)
+    except (ValueError, KeyError, AttributeError) as exc:
+        return {"status": "error", "error": str(exc)}
 
 
 def _build_options(option_labels: list[str]) -> list[dict]:

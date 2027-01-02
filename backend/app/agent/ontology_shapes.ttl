@@ -1,0 +1,18 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <https://example.org/onto#> .
+
+ex:AcyclicSubClassOfShape
+    a sh:NodeShape ;
+    sh:targetSubjectsOf rdfs:subClassOf ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "rdfs:subClassOf must be acyclic (no self-loop or mutual cycle)"@en ;
+        sh:select """
+            PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+            SELECT $this ?other WHERE {
+                $this rdfs:subClassOf $other .
+                { FILTER($this = $other) } UNION { $other rdfs:subClassOf $this }
+            }
+        """
+    ] .

@@ -1,8 +1,10 @@
-"""Ontology pipeline verification (S-002): converter unit check + live E2E.
+"""Ontology pipeline verification: converter/validator unit checks + live E2E.
 
-Unit: fenced ledger JSON -> rdflib-parseable Turtle with ex: prefix.
+Unit: fenced ledger JSON -> rdflib-parseable Turtle with ex: prefix; validator
+runs SPARQL + SHACL offline; non-dict ledger entries are skipped (NB-2).
 Live: one Japanese business-text run -> six subagent ToolCalls + build_turtle
--> artifact.created turtle artifact parseable with ex bound, no individuals.
++ validate_ontology -> artifact.created turtle artifact parseable with ex bound,
+no individuals.
 
 Exits non-zero on the first failed step.
 
@@ -20,7 +22,8 @@ from rdflib import Graph, OWL, RDFS, RDF, URIRef
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app.agent.turtle_builder import ledger_to_turtle
+from app.agent.turtle_builder import convert, ledger_to_turtle
+from app.agent.validator import validate_ledger
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000"
 EX = "https://example.org/onto#"
@@ -48,6 +51,7 @@ EXPECTED_TOOLS = [
     "fidelity_auditor",
     "sparql_generator",
     "build_turtle",
+    "validate_ontology",
 ]
 
 
@@ -65,11 +69,35 @@ def _prefix_is(graph: Graph, prefix: str, uri: str) -> bool:
     return str(dict(graph.namespaces()).get(prefix)) == uri
 
 
+def check_nb2() -> None:
+    ledger = json.dumps({"assertions": ["oops", 42, {"axiom_id": "AX-1", "axiom_type": "Triple",
+                                                      "subject": "ex:A", "predicate": "ex:p", "object": "ex:B"}]})
+    _, skipped = convert(ledger)
+    check(skipped >= 1, "unit NB-2: non-dict assertion entry skipped", f"skipped={skipped}")
+
+
+def _cyclic_ledger() -> str:
+    return json.dumps({"assertions": [
+        {"axiom_id": "AX-1", "axiom_type": "SubClassOf", "expression": {"sub_class": "ex:A", "super_class": "ex:B"}},
+        {"axiom_id": "AX-2", "axiom_type": "SubClassOf", "expression": {"sub_class": "ex:B", "super_class": "ex:A"}}]})
+
+
+def check_validator() -> None:
+    queries = json.dumps([{"query_id": "SQ-001", "sparql":
+        "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?s WHERE { ?s rdfs:subClassOf <" + EX + "Person> }"}])
+    result = validate_ledger(FENCED_LEDGER, queries)
+    check(bool(result["sparql"][0].get("rows")), "unit: validator SELECT rows present")
+    check(result["shacl"]["conforms"] is True, "unit: validator conforms on well-formed graph")
+    check(not validate_ledger(_cyclic_ledger(), "[]")["shacl"]["conforms"], "unit: cyclic subClassOf violates shape")
+
+
 def unit_check() -> None:
     graph = Graph().parse(data=ledger_to_turtle(FENCED_LEDGER), format="turtle")
     check(_has(graph, EX + "Manager", RDFS.subClassOf, EX + "Person"), "unit: SubClassOf converted")
     check(_has(graph, EX + "Application", EX + "approves", EX + "Application"), "unit: Triple converted")
     check(_prefix_is(graph, "ex", EX), "unit: ex bound to onto#")
+    check_nb2()
+    check_validator()
     print()
 
 
@@ -133,6 +161,18 @@ def check_pipeline(events: list[dict]) -> None:
         check(value["type"] == "code" and value["language"] == "turtle", "artifact typed code/turtle")
 
 
+def check_validate_result(events: list[dict]) -> None:
+    call_id = next((e["toolCallId"] for e in events if e["type"] == "TOOL_CALL_START"
+                    and e.get("toolCallName") == "validate_ontology"), None)
+    result = next((e for e in events if e["type"] == "TOOL_CALL_RESULT" and e.get("toolCallId") == call_id), None)
+    check(result is not None, "validate_ontology ToolCallResult present")
+    if not result:
+        return
+    data = json.loads(result["content"]) if isinstance(result["content"], str) else {}
+    check(isinstance(data.get("sparql"), list), "validate_ontology result: sparql list")
+    check(isinstance(data.get("shacl", {}).get("conforms"), bool), "validate_ontology result: shacl.conforms boolean")
+
+
 def check_thread_turtle(client: httpx.Client, thread_id: str) -> None:
     artifacts = client.get(f"/api/threads/{thread_id}").json()["artifacts"]
     turtle = next(a["content"] for a in artifacts if a.get("language") == "turtle")
@@ -147,6 +187,7 @@ def main() -> None:
         thread_id, run_id = start_run(client)
         events = pipeline_events(client, thread_id, run_id)
         check_pipeline(events)
+        check_validate_result(events)
         check_thread_turtle(client, thread_id)
     print()
     if failures:

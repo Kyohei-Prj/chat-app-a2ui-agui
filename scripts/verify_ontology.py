@@ -12,6 +12,7 @@ Usage (from backend/): uv run python ../scripts/verify_ontology.py [base_url]
 import json
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import httpx
@@ -90,6 +91,31 @@ def _collect_line(line: str, events: list[dict]) -> bool:
     return payload["type"] in ("RUN_FINISHED", "RUN_ERROR")
 
 
+def gate_event(events: list[dict]) -> dict | None:
+    return next((e for e in events if e["type"] == "CUSTOM" and e.get("name") == "a2ui.message"), None)
+
+
+def answer_gate(client: httpx.Client, thread_id: str, custom: dict) -> str:
+    surfaces = client.get(f"/api/threads/{thread_id}/surfaces").json()
+    row = next(s for s in surfaces if s["id"] == custom["value"]["surfaceId"])
+    context = {"questionId": row["question_id"], "selected": [row["options"][0]["value"]]}
+    action = {"action_id": uuid.uuid4().hex, "surface_id": row["id"], "action": {"name": "submit_choice", "context": context}}
+    return client.post(f"/api/threads/{thread_id}/actions", json=action).json()["run_id"]
+
+
+def resume_events(client: httpx.Client, thread_id: str, custom: dict) -> list[dict]:
+    resume = sse_events(client, answer_gate(client, thread_id, custom))
+    check(any(e["type"] == "RUN_FINISHED" for e in resume), "resume run finished", str([e["type"] for e in resume[-3:]]))
+    return resume
+
+
+def pipeline_events(client: httpx.Client, thread_id: str, run_id: str) -> list[dict]:
+    events = sse_events(client, run_id)
+    check(any(e["type"] == "RUN_FINISHED" for e in events), "run finished", str([e["type"] for e in events[-3:]]))
+    gate = gate_event(events)
+    return events + resume_events(client, thread_id, gate) if gate else events
+
+
 def start_run(client: httpx.Client) -> tuple[str, str]:
     thread_id = client.post("/api/threads", json={"title": "verify-ontology"}).json()["id"]
     run = client.post(f"/api/threads/{thread_id}/runs", json={"message": BUSINESS_TEXT}).json()
@@ -119,8 +145,7 @@ def main() -> None:
     unit_check()
     with httpx.Client(base_url=BASE, timeout=httpx.Timeout(60.0, connect=10.0)) as client:
         thread_id, run_id = start_run(client)
-        events = sse_events(client, run_id)
-        check(any(e["type"] == "RUN_FINISHED" for e in events), "run finished", str([e["type"] for e in events[-3:]]))
+        events = pipeline_events(client, thread_id, run_id)
         check_pipeline(events)
         check_thread_turtle(client, thread_id)
     print()

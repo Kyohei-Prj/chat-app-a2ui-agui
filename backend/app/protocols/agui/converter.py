@@ -116,7 +116,7 @@ class AdkToAguiConverter:
         if response.name == "ask_choice":
             self._state.pause_reason = "ask_choice"
             self._state.pending_surface_id = response.response.get("surface_id")
-        elif response.name == "create_artifact":
+        elif response.name in {"create_artifact", "build_turtle"}:
             await self._emit_artifact_created(response.response.get("artifact_id"))
 
     async def _emit_artifact_created(self, artifact_id: str | None) -> None:

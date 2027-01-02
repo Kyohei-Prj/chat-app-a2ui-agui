@@ -59,9 +59,10 @@ def check_prompts() -> None:
 def check_root(root) -> None:
     names = [getattr(tool, "__name__", None) or tool.name for tool in root.tools]
     assert root.name == "chat_agent", root.name
-    assert len(root.tools) == 8, names
-    assert "ask_choice" in names and "create_artifact" in names, names
-    print("PASS: root has 8 tools including ask_choice and create_artifact")
+    assert len(root.tools) == 9, names
+    expected = {"ask_choice", "create_artifact", "build_turtle"}
+    assert expected <= set(names), names
+    print("PASS: root has 9 tools including ask_choice, create_artifact, build_turtle")
 
 
 def check_child(child) -> None:

@@ -2,6 +2,7 @@ import uuid
 
 from sqlalchemy import select
 
+from app.agent.turtle_builder import convert
 from app.db.database import SessionLocal
 from app.db.models import A2uiSurface, Artifact, SurfaceStatus
 from app.protocols.agui.converter import RunState
@@ -66,6 +67,25 @@ def make_create_artifact(state: RunState):
         return {"status": "saved", "artifact_id": artifact_id, "title": title}
 
     return create_artifact
+
+
+def make_build_turtle(state: RunState):
+    create_artifact = make_create_artifact(state)
+
+    async def build_turtle(ledger_json: str) -> dict:
+        """Convert the ontology designer's axiom ledger JSON into a Turtle artifact.
+
+        ledger_json is the JSON object the ontology_designer subagent returns;
+        never pass raw Turtle text.
+        """
+        try:
+            turtle, skipped = convert(ledger_json)
+        except (ValueError, KeyError) as exc:
+            return {"status": "error", "error": str(exc)}
+        saved = await create_artifact("Ontology (Turtle)", turtle, "code", "turtle")
+        return {**saved, "skipped": skipped}
+
+    return build_turtle
 
 
 def _build_options(option_labels: list[str]) -> list[dict]:

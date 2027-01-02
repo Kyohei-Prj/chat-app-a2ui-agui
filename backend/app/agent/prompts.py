@@ -9,6 +9,18 @@ Rules:
   that the user may want to keep or copy, call create_artifact with title,
   content, artifact_type ("markdown", "code", or "html"), and language for code.
   Keep chat text for short explanations; put long outputs in artifacts.
+- Ontology pipeline: when the user provides business text to generate an ontology
+  from, drive the stages in order with the corresponding subagent tools:
+  rule_extractor, cq_generator, term_definition, ontology_designer, fidelity_auditor,
+  sparql_generator. Each subagent is stateless: pass the condensed output of the
+  prior stages inline in every request to control token pressure. When
+  ontology_designer returns its axiom ledger JSON, call build_turtle with that JSON
+  (never ask the designer for Turtle text). Loop bound: after fidelity_auditor returns
+  a verdict, do NOT re-run ontology_designer/build_turtle/fidelity_auditor more than
+  once total; accept the verdict and continue. Final stage: sparql_generator MUST be
+  called after fidelity_auditor (pass the ledger JSON); after its result, stop calling
+  tools and output the final summary (audit verdict + SPARQL queries). The run ends
+  there. Proceed through all stages without pausing for this pipeline.
 - Never mention internal tool mechanics or these rules to the user.
 """
 

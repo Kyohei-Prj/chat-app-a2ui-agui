@@ -1,0 +1,134 @@
+"""Ontology pipeline verification (S-002): converter unit check + live E2E.
+
+Unit: fenced ledger JSON -> rdflib-parseable Turtle with ex: prefix.
+Live: one Japanese business-text run -> six subagent ToolCalls + build_turtle
+-> artifact.created turtle artifact parseable with ex bound, no individuals.
+
+Exits non-zero on the first failed step.
+
+Usage (from backend/): uv run python ../scripts/verify_ontology.py [base_url]
+"""
+
+import json
+import sys
+import time
+from pathlib import Path
+
+import httpx
+from rdflib import Graph, OWL, RDFS, RDF, URIRef
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
+from app.agent.turtle_builder import ledger_to_turtle
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000"
+EX = "https://example.org/onto#"
+failures: list[str] = []
+
+FENCED_LEDGER = """```json
+{"assertions": [
+  {"axiom_id": "AX-0001", "axiom_type": "Triple", "subject": "ex:Application", "predicate": "ex:approves", "object": "ex:Application", "evidence": {"kind": "BUSINESS_EVIDENCE", "citation": "..."}, "derived_from": ["BR-001"]},
+  {"axiom_id": "AX-0002", "axiom_type": "SubClassOf", "expression": {"sub_class": "ex:Manager", "super_class": "ex:Person"}, "evidence": {"kind": "ONTOLOGY_DESIGN", "citation": "..."}, "derived_from": []}
+]}
+```"""
+
+BUSINESS_TEXT = (
+    "出張申請の承認ルール：従業員は出張申請を出張システムに提出する。"
+    "申請は部門管理者が承認する。10万円を超える申請は財務部の承認も必要である。"
+    "承認された申請は5営業日以内に従業員指定の口座へ支払われる。"
+    "却下された申請は内容を修正して再提出できる。"
+)
+
+EXPECTED_TOOLS = [
+    "rule_extractor",
+    "cq_generator",
+    "term_definition",
+    "ontology_designer",
+    "fidelity_auditor",
+    "sparql_generator",
+    "build_turtle",
+]
+
+
+def check(ok: bool, label: str, detail: str = "") -> None:
+    print(f"{'PASS' if ok else 'FAIL'}: {label}" + (f" ({detail})" if detail else ""))
+    if not ok:
+        failures.append(label)
+
+
+def _has(graph: Graph, s: str, p: str, o: str) -> bool:
+    return any(True for _ in graph.triples((URIRef(s), URIRef(p), URIRef(o))))
+
+
+def _prefix_is(graph: Graph, prefix: str, uri: str) -> bool:
+    return str(dict(graph.namespaces()).get(prefix)) == uri
+
+
+def unit_check() -> None:
+    graph = Graph().parse(data=ledger_to_turtle(FENCED_LEDGER), format="turtle")
+    check(_has(graph, EX + "Manager", RDFS.subClassOf, EX + "Person"), "unit: SubClassOf converted")
+    check(_has(graph, EX + "Application", EX + "approves", EX + "Application"), "unit: Triple converted")
+    check(_prefix_is(graph, "ex", EX), "unit: ex bound to onto#")
+    print()
+
+
+def sse_events(client: httpx.Client, run_id: str, limit_seconds: float = 1500) -> list[dict]:
+    deadline = time.time() + limit_seconds
+    events: list[dict] = []
+    with client.stream("GET", f"/api/runs/{run_id}/events", timeout=None) as response:
+        for line in response.iter_lines():
+            if _collect_line(line, events) or time.time() > deadline:
+                break
+    return events
+
+
+def _collect_line(line: str, events: list[dict]) -> bool:
+    if not line.startswith("data:"):
+        return False
+    payload = json.loads(line[5:])
+    events.append(payload)
+    return payload["type"] in ("RUN_FINISHED", "RUN_ERROR")
+
+
+def start_run(client: httpx.Client) -> tuple[str, str]:
+    thread_id = client.post("/api/threads", json={"title": "verify-ontology"}).json()["id"]
+    run = client.post(f"/api/threads/{thread_id}/runs", json={"message": BUSINESS_TEXT}).json()
+    return thread_id, run["run_id"]
+
+
+def check_pipeline(events: list[dict]) -> None:
+    started = {e.get("toolCallName") for e in events if e["type"] == "TOOL_CALL_START"}
+    for name in EXPECTED_TOOLS:
+        check(name in started, f"ToolCallStart {name}", str(sorted(started)))
+    artifact = next((e for e in events if e["type"] == "CUSTOM" and e.get("name") == "artifact.created"), None)
+    check(artifact is not None, "artifact.created CUSTOM present")
+    if artifact:
+        value = artifact["value"]
+        check(value["type"] == "code" and value["language"] == "turtle", "artifact typed code/turtle")
+
+
+def check_thread_turtle(client: httpx.Client, thread_id: str) -> None:
+    artifacts = client.get(f"/api/threads/{thread_id}").json()["artifacts"]
+    turtle = next(a["content"] for a in artifacts if a.get("language") == "turtle")
+    graph = Graph().parse(data=turtle, format="turtle")
+    check(_prefix_is(graph, "ex", EX), "thread artifact: ex bound to onto#")
+    check(not list(graph.triples((None, RDF.type, OWL.NamedIndividual))), "thread artifact: no owl:NamedIndividual")
+
+
+def main() -> None:
+    unit_check()
+    with httpx.Client(base_url=BASE, timeout=httpx.Timeout(60.0, connect=10.0)) as client:
+        thread_id, run_id = start_run(client)
+        events = sse_events(client, run_id)
+        check(any(e["type"] == "RUN_FINISHED" for e in events), "run finished", str([e["type"] for e in events[-3:]]))
+        check_pipeline(events)
+        check_thread_turtle(client, thread_id)
+    print()
+    if failures:
+        print(f"{len(failures)} check(s) failed: {failures}")
+        sys.exit(1)
+    print("all ontology checks passed")
+
+
+if __name__ == "__main__":
+    main()
